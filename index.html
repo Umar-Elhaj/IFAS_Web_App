@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IFAS — Insect Field Analysis System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    /* ─── VARIABLES ─────────────────────────────── */
+    :root {
+      --bg:          #060d07;
+      --bg2:         #0b1a0d;
+      --panel:       #0f2112;
+      --border:      #1a3d1e;
+      --green:       #00e676;
+      --green-dim:   #00c853;
+      --green-glow:  rgba(0,230,118,0.18);
+      --red:         #ff3d3d;
+      --red-glow:    rgba(255,61,61,0.25);
+      --text:        #c8e6c9;
+      --text-dim:    #557a5a;
+      --mono:        'Share Tech Mono', monospace;
+      --sans:        'Exo 2', sans-serif;
+    }
+
+    /* ─── RESET ─────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); overflow-x: hidden; }
+
+    /* ─── SCANLINE OVERLAY ───────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; pointer-events: none; z-index: 999;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.08) 2px,
+        rgba(0,0,0,0.08) 4px
+      );
+    }
+
+    /* ─── LAYOUT ─────────────────────────────────── */
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      grid-template-columns: 1fr 320px;
+      grid-template-areas:
+        "header  header"
+        "feed    sidebar"
+        "footer  footer";
+      gap: 0;
+    }
+
+    /* ─── HEADER ─────────────────────────────────── */
+    header {
+      grid-area: header;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg2);
+    }
+    .logo {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .logo-main {
+      font-family: var(--sans);
+      font-weight: 900;
+      font-size: 1.5rem;
+      letter-spacing: 0.12em;
+      color: var(--green);
+      text-shadow: 0 0 18px var(--green-glow);
+    }
+    .logo-sub {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      letter-spacing: 0.05em;
+    }
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--text-dim);
+    }
+    .pulse-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: pulse-green 1.8s ease-in-out infinite;
+    }
+    @keyframes pulse-green {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.4; transform: scale(0.7); }
+    }
+
+    /* ─── VIDEO FEED ─────────────────────────────── */
+    .feed-area {
+      grid-area: feed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+      background: var(--bg);
+    }
+    .video-wrapper {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      max-width: 860px;
+      width: 100%;
+      background: #000;
+      transition: box-shadow 0.3s ease, border-color 0.3s ease;
+    }
+    .video-wrapper.alert {
+      border-color: var(--red);
+      box-shadow: 0 0 0 2px var(--red), 0 0 40px var(--red-glow);
+      animation: border-flash 0.5s ease infinite alternate;
+    }
+    @keyframes border-flash {
+      from { box-shadow: 0 0 0 2px var(--red), 0 0 20px var(--red-glow); }
+      to   { box-shadow: 0 0 0 3px var(--red), 0 0 60px var(--red-glow); }
+    }
+    .video-wrapper img {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-height: 300px;
+      object-fit: cover;
+    }
+    /* Corner brackets */
+    .corner { position: absolute; width: 20px; height: 20px; border-color: var(--green); border-style: solid; }
+    .corner.tl { top: 10px; left: 10px;  border-width: 2px 0 0 2px; }
+    .corner.tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+    .corner.bl { bottom: 10px; left: 10px;  border-width: 0 0 2px 2px; }
+    .corner.br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
+
+    /* ─── SIDEBAR ─────────────────────────────────── */
+    .sidebar {
+      grid-area: sidebar;
+      border-left: 1px solid var(--border);
+      background: var(--bg2);
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      overflow-y: auto;
+    }
+    .panel {
+      padding: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-title {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.15em;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
+    /* Detection badge */
+    .detection-badge {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 18px 12px;
+      border-radius: 4px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      text-align: center;
+      transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+      min-height: 100px;
+    }
+    .detection-badge.active {
+      background: rgba(255,61,61,0.08);
+      border-color: var(--red);
+      box-shadow: 0 0 20px rgba(255,61,61,0.15);
+      animation: badge-pulse 0.6s ease infinite alternate;
+    }
+    @keyframes badge-pulse {
+      from { box-shadow: 0 0 10px rgba(255,61,61,0.15); }
+      to   { box-shadow: 0 0 30px rgba(255,61,61,0.35); }
+    }
+    .badge-icon { font-size: 2rem; line-height: 1; }
+    .badge-label {
+      font-family: var(--sans);
+      font-weight: 700;
+      font-size: 0.85rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .badge-label.ok    { color: var(--green); }
+    .badge-label.alert { color: var(--red); }
+    .badge-class {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--red);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+    .badge-conf {
+      font-family: var(--mono);
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: var(--red);
+    }
+
+    /* Stats */
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(26,61,30,0.5);
+    }
+    .stat-row:last-child { border-bottom: none; }
+    .stat-label { font-family: var(--mono); font-size: 0.68rem; color: var(--text-dim); }
+    .stat-value { font-family: var(--mono); font-size: 0.88rem; color: var(--green); }
+    #counter {
+      font-size: 2.2rem;
+      font-weight: 900;
+      color: var(--green);
+      text-shadow: 0 0 20px var(--green-glow);
+      font-family: var(--sans);
+    }
+
+    /* Sound toggle */
+    .sound-btn {
+      width: 100%;
+      padding: 10px 16px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s, color 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .sound-btn.on  { border-color: var(--green); color: var(--green); }
+    .sound-btn.off { border-color: var(--text-dim); color: var(--text-dim); }
+    .sound-btn:hover { background: rgba(0,230,118,0.06); }
+
+    /* Log */
+    .log-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .log-list li {
+      font-family: var(--mono);
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      padding: 4px 8px;
+      background: var(--panel);
+      border-left: 2px solid var(--border);
+      border-radius: 0 2px 2px 0;
+    }
+    .log-list li.new { border-left-color: var(--red); color: var(--text); }
+    .log-list::-webkit-scrollbar { width: 4px; }
+    .log-list::-webkit-scrollbar-track { background: transparent; }
+    .log-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    /* ─── FOOTER ─────────────────────────────────── */
+    footer {
+      grid-area: footer;
+      padding: 10px 28px;
+      border-top: 1px solid var(--border);
+      background: var(--bg2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.62rem;
+      color: var(--text-dim);
+    }
+    footer span { letter-spacing: 0.06em; }
+
+    /* ─── RESPONSIVE ─────────────────────────────── */
+    @media (max-width: 860px) {
+      .app {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+          "header"
+          "feed"
+          "sidebar"
+          "footer";
+      }
+      .sidebar { border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── HEADER ── -->
+  <header>
+    <div class="logo">
+      <span class="logo-main">IFAS</span>
+      <span class="logo-sub">INSECT FIELD ANALYSIS SYSTEM v1.0</span>
+    </div>
+    <div class="header-status">
+      <div class="pulse-dot"></div>
+      <span id="header-status-text">🔍 Analyse en cours…</span>
+    </div>
+  </header>
+
+  <!-- ── VIDEO FEED ── -->
+  <main class="feed-area">
+    <div class="video-wrapper" id="video-wrapper">
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+      <img src="/video_feed" alt="Flux caméra IFAS" id="video-feed" />
+    </div>
+  </main>
+
+  <!-- ── SIDEBAR ── -->
+  <aside class="sidebar">
+
+    <!-- Badge détection -->
+    <div class="panel">
+      <div class="panel-title">// état détection</div>
+      <div class="detection-badge" id="det-badge">
+        <span class="badge-icon">🌿</span>
+        <span class="badge-label ok">RAS — Aucun insecte</span>
+      </div>
+    </div>
+
+    <!-- Statistiques -->
+    <div class="panel">
+      <div class="panel-title">// statistiques</div>
+      <div style="text-align:center; padding: 8px 0 14px;">
+        <div style="font-family:var(--mono);font-size:0.62rem;color:var(--text-dim);margin-bottom:4px;">DÉTECTIONS TOTALES</div>
+        <div id="counter">0</div>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">DERNIÈRE CLASSE</span>
+        <span class="stat-value" id="stat-class">—</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">CONFIANCE</span>
+        <span class="stat-value" id="stat-conf">—</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">ESP32 BUZZ</span>
+        <span class="stat-value" id="stat-esp">PRÊT</span>
+      </div>
+    </div>
+
+    <!-- Son -->
+    <div class="panel">
+      <div class="panel-title">// alertes sonores</div>
+      <button class="sound-btn on" id="sound-btn" onclick="toggleSound()">
+        <span id="sound-icon">🔔</span>
+        <span id="sound-label">SON ACTIVÉ</span>
+      </button>
+    </div>
+
+    <!-- Journal -->
+    <div class="panel" style="flex:1">
+      <div class="panel-title">// journal événements</div>
+      <ul class="log-list" id="log-list">
+        <li>Système démarré — en attente…</li>
+      </ul>
+    </div>
+
+  </aside>
+
+  <!-- ── FOOTER ── -->
+  <footer>
+    <span>IFAS © 2025 — ROVER AGRICOLE</span>
+    <span id="footer-time">--:--:--</span>
+    <span>FLUX : /video_feed | STATUS : /status (500ms)</span>
+  </footer>
+
+</div>
+
+<script>
+  // ─── ÉTAT UI ──────────────────────────────────────────────────────────
+  let soundEnabled = true;
+  let prevDetected = false;
+  let audioCtx = null;
+
+  // ─── AUDIO (Web Audio API) ────────────────────────────────────────────
+  function getAudioCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    return audioCtx;
+  }
+
+  function playAlert() {
+    if (!soundEnabled) return;
+    try {
+      const ctx = getAudioCtx();
+      const now = ctx.currentTime;
+      // Bip double court style radar
+      [0, 0.18].forEach(offset => {
+        const osc  = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(440, now + offset + 0.12);
+        gain.gain.setValueAtTime(0.35, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.14);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.15);
+      });
+    } catch(e) { /* silencieux */ }
+  }
+
+  // ─── TOGGLE SON ───────────────────────────────────────────────────────
+  function toggleSound() {
+    soundEnabled = !soundEnabled;
+    const btn   = document.getElementById('sound-btn');
+    const icon  = document.getElementById('sound-icon');
+    const label = document.getElementById('sound-label');
+    if (soundEnabled) {
+      btn.className   = 'sound-btn on';
+      icon.textContent  = '🔔';
+      label.textContent = 'SON ACTIVÉ';
+    } else {
+      btn.className   = 'sound-btn off';
+      icon.textContent  = '🔕';
+      label.textContent = 'SON DÉSACTIVÉ';
+    }
+  }
+
+  // ─── JOURNAL ──────────────────────────────────────────────────────────
+  function addLog(msg, isAlert = false) {
+    const ul = document.getElementById('log-list');
+    const li = document.createElement('li');
+    const now = new Date();
+    li.textContent = `[${now.toLocaleTimeString()}] ${msg}`;
+    if (isAlert) li.classList.add('new');
+    ul.prepend(li);
+    // Limiter à 40 entrées
+    while (ul.children.length > 40) ul.removeChild(ul.lastChild);
+  }
+
+  // ─── MISE À JOUR UI ───────────────────────────────────────────────────
+  function updateUI(data) {
+    const badge   = document.getElementById('det-badge');
+    const wrapper = document.getElementById('video-wrapper');
+    const counter = document.getElementById('counter');
+    const statCls = document.getElementById('stat-class');
+    const statCnf = document.getElementById('stat-conf');
+    const hdrTxt  = document.getElementById('header-status-text');
+
+    counter.textContent = data.total_detections;
+
+    if (data.detected) {
+      const pct = Math.round(data.confidence * 100);
+      badge.className = 'detection-badge active';
+      badge.innerHTML = `
+        <span class="badge-icon">🐛</span>
+        <span class="badge-label alert">⚠ INSECTE DÉTECTÉ</span>
+        <span class="badge-class">${data.class.toUpperCase()}</span>
+        <span class="badge-conf">${pct}%</span>
+      `;
+      wrapper.classList.add('alert');
+      hdrTxt.textContent = '⚠ INSECTE DÉTECTÉ';
+      statCls.textContent = data.class || '—';
+      statCnf.textContent = pct + '%';
+
+      // Son + log uniquement au front montant
+      if (!prevDetected) {
+        playAlert();
+        addLog(`Détection : ${data.class} (${pct}%)`, true);
+      }
+      prevDetected = true;
+    } else {
+      badge.className = 'detection-badge';
+      badge.innerHTML = `
+        <span class="badge-icon">🌿</span>
+        <span class="badge-label ok">RAS — Aucun insecte</span>
+      `;
+      wrapper.classList.remove('alert');
+      hdrTxt.textContent = '🔍 Analyse en cours…';
+      if (prevDetected) {
+        addLog('Détection terminée.');
+      }
+      prevDetected = false;
+    }
+  }
+
+  // ─── POLLING STATUS ───────────────────────────────────────────────────
+  async function pollStatus() {
+    try {
+      const res  = await fetch('/status');
+      const data = await res.json();
+      updateUI(data);
+    } catch(e) {
+      // Backend injoignable
+    }
+  }
+  setInterval(pollStatus, 500);
+  pollStatus();
+
+  // ─── HORLOGE FOOTER ───────────────────────────────────────────────────
+  function updateClock() {
+    document.getElementById('footer-time').textContent =
+      new Date().toLocaleTimeString('fr-FR');
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // ─── LOG INITIAL ──────────────────────────────────────────────────────
+  addLog('Interface chargée. Connexion au backend…');
+</script>
+</body>
+</html>
